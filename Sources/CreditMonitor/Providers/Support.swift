@@ -4,19 +4,36 @@ enum Shell {
     struct Result {
         let status: Int32
         let stdout: String
+        let stderr: String
     }
 
-    static func run(_ path: String, _ args: [String]) -> Result {
+    /// 同步执行；超过 timeout 秒会被终止。stderr 一并返回，便于报错。
+    static func run(_ path: String, _ args: [String], timeout: TimeInterval? = nil) -> Result {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
-        let out = Pipe()
+        let out = Pipe(), err = Pipe()
         p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return Result(status: -1, stdout: "") }
+        p.standardError = err
+        do { try p.run() } catch { return Result(status: -1, stdout: "", stderr: error.localizedDescription) }
+        if let timeout {
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if p.isRunning { p.terminate() } }
+        }
+        var errData = Data()
+        let errReader = Thread { errData = err.fileHandleForReading.readDataToEndOfFile() }
+        errReader.start()
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return Result(status: p.terminationStatus, stdout: String(decoding: data, as: UTF8.self))
+        while !errReader.isFinished { usleep(1000) }
+        return Result(status: p.terminationStatus, stdout: String(decoding: data, as: UTF8.self),
+                      stderr: String(decoding: errData, as: UTF8.self))
+    }
+
+    /// 在后台线程执行，不阻塞调用方
+    static func runAsync(_ path: String, _ args: [String], timeout: TimeInterval? = nil) async -> Result {
+        await withCheckedContinuation { cont in
+            DispatchQueue.global().async { cont.resume(returning: run(path, args, timeout: timeout)) }
+        }
     }
 }
 

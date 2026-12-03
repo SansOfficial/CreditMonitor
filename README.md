@@ -13,11 +13,11 @@ macOS 桌面悬浮球，显示各家 AI 订阅的剩余额度。外圈从顶部�
 |---|---|---|
 | Claude | 钥匙串 `Claude Code-credentials[-<sha256(配置目录)前8位>]` | `api.anthropic.com/api/oauth/usage` |
 | Codex | `~/.codex/auth.json` | `chatgpt.com/backend-api/wham/usage` |
-| Gemini | `~/.gemini/antigravity-cli/antigravity-oauth-token` | `cloudcode-pa…/fetchAvailableModels` 中 Google 模型 |
-| Antigravity | 同上 | 同上，非 Google 模型（Claude 等） |
+| Gemini | agy 命令行的登录 | `agy -p /usage --output-format json` 中 "Gemini Models" 组（5 小时 + 每周） |
+| Antigravity | 同上 | 同上，其它组（Claude、GPT 等） |
 | DeepSeek | 钥匙串 `CreditMonitor.DeepSeek`，没有时读 opencode 的 key | `api.deepseek.com/user/balance` |
 
-Claude、Codex 只读凭证不续期（它们的 refresh token 会轮换，自己续期会把 CLI 登录挤掉），过期时打开一次对应 CLI 即可。Antigravity 的 access token 过期后在内存里用 refresh token 续期，不回写文件。
+Claude、Codex 只读凭证不续期（它们的 refresh token 会轮换，自己续期会把 CLI 登录挤掉），过期时打开一次对应 CLI 即可。Gemini、Antigravity 的登录续期由 agy 自己处理。
 
 ## 构建
 
