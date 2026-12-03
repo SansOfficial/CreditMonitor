@@ -1,7 +1,7 @@
 import Foundation
 
 /// Gemini 和 Antigravity 的额度都取自 `agy -p /usage --output-format json`：
-/// agy 按模型分组给出 5 小时和每周两个窗口。"Gemini Models" 组算 Gemini，其它组（Claude/GPT 等）算 Antigravity。
+/// agy 按模型分组给出 5 小时和每周两个窗口。Gemini 只看 "Gemini Models" 组；Antigravity 显示它的全部分组（含 Gemini）。
 /// 登录和续期都交给 agy 自己处理。
 actor AgyUsage {
     static let shared = AgyUsage()
@@ -78,7 +78,7 @@ enum GoogleProviders {
     }
 
     static func fetchAntigravity() async -> ProviderSnapshot {
-        await fetch(.antigravity, empty: "agy 没有返回 Claude/GPT 等模型额度") { !isGemini($0) }
+        await fetch(.antigravity, empty: "agy 没有返回额度数据") { _ in true }
     }
 
     private static func isGemini(_ group: AgyUsage.Group) -> Bool {
@@ -96,7 +96,7 @@ enum GoogleProviders {
             for g in groups {
                 for b in g.buckets.sorted(by: { windowOrder($0.window) < windowOrder($1.window) }) {
                     let label = windowLabel(b)
-                    snap.windows.append(QuotaWindow(label: groups.count == 1 ? label : "\(g.name) \(label)",
+                    snap.windows.append(QuotaWindow(label: groups.count == 1 ? label : "\(shortName(g.name)) \(label)",
                                                     remaining: b.remaining, resetsAt: b.resetsAt))
                 }
             }
@@ -106,6 +106,15 @@ enum GoogleProviders {
             snap.error = error.localizedDescription
         }
         return snap
+    }
+
+    /// 分组名缩短后放在窗口标签前
+    private static func shortName(_ group: String) -> String {
+        switch group.lowercased() {
+        case "gemini models": "Gemini"
+        case "claude and gpt models": "Claude/GPT"
+        default: group
+        }
     }
 
     private static func windowOrder(_ window: String) -> Int {

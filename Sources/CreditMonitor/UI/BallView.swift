@@ -81,21 +81,26 @@ struct ProviderBubble: View {
                     }
                 }
                 if let s = snapshot {
-                    ForEach(s.windows) { w in
-                        HStack(spacing: 8) {
-                            Text(w.label)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.6))
-                                .frame(width: 48, alignment: .leading)
-                            Text("\(Int((w.remaining * 100).rounded()))%")
-                                .font(.system(size: 12, weight: .heavy, design: .rounded).monospacedDigit())
-                                .foregroundStyle(w.remaining < 0.1 ? Color(red: 1, green: 0.45, blue: 0.45) : .white)
-                                .frame(width: 40, alignment: .trailing)
-                            Spacer(minLength: 8)
-                            if let reset = w.resetsAt, w.remaining < 0.995 {
-                                Text("\(TimeText.until(reset))回满")
+                    // 表格布局：标签、百分比、回满时间三列各自对齐
+                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 5) {
+                        ForEach(s.windows) { w in
+                            GridRow {
+                                Text(w.label)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.6))
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                Text("\(Int((w.remaining * 100).rounded()))%")
+                                    .font(.system(size: 12, weight: .heavy, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(w.remaining < 0.1 ? Color(red: 1, green: 0.45, blue: 0.45) : .white)
+                                    .gridColumnAlignment(.trailing)
+                                Text(w.resetsAt.flatMap { w.remaining < 0.995 ? "\(TimeText.until($0))回满" : nil } ?? "")
                                     .font(.system(size: 10.5).monospacedDigit())
                                     .foregroundStyle(.white.opacity(0.5))
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .gridColumnAlignment(.trailing)
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
                             }
                         }
                     }
@@ -112,9 +117,59 @@ struct ProviderBubble: View {
                     Text("读取中…").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5))
                 }
             }
-            .frame(width: 220, alignment: .leading)
+            .frame(width: 280, alignment: .leading)
         }
         .bubbleChrome()
+    }
+}
+
+/// 悬停在圆心时显示五家的总览：每家一行，颜色和环上的段对应
+struct AllProvidersBubble: View {
+    let snapshots: [ProviderID: ProviderSnapshot]
+    let tail: HorizontalEdge
+
+    var body: some View {
+        SpeechBubble(tail: tail) {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(ProviderID.allCases) { p in
+                    row(p, snapshots[p])
+                }
+            }
+            .frame(width: 250, alignment: .leading)
+        }
+        .bubbleChrome()
+    }
+
+    private func row(_ p: ProviderID, _ s: ProviderSnapshot?) -> some View {
+        let fill = s?.ringFill
+        let low = (fill ?? 1) < 0.1
+        let tightest = s?.windows.min { $0.remaining < $1.remaining }
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 2).fill(p.color).frame(width: 6, height: 12)
+                Text(p.title)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.85))
+                Spacer(minLength: 8)
+                if let reset = tightest?.resetsAt, (tightest?.remaining ?? 1) < 0.995 {
+                    Text("\(TimeText.until(reset))回满")
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                Text(s?.shortValue ?? (s?.error != nil ? "出错" : "--"))
+                    .font(.system(size: 12, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(low || (s?.error != nil && fill == nil) ? Color(red: 1, green: 0.45, blue: 0.45) : .white)
+                    .frame(minWidth: 40, alignment: .trailing)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(p.color.opacity(0.2))
+                    Capsule().fill(p.color).frame(width: geo.size.width * (fill ?? 0))
+                }
+            }
+            .frame(height: 3)
+            .padding(.leading, 13)
+        }
     }
 }
 

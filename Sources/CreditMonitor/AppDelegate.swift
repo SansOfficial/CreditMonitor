@@ -13,6 +13,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var bubbleHide: DispatchWorkItem?
     private var hoverShow: DispatchWorkItem?
     private var hoverTimer: Timer?
+    private var petView: PetView!
+    /// 气泡 / 详情面板是否处于「显示」状态（淡出动画期间窗口还在，但已算隐藏）
+    private var bubbleShown = false
+    private var detailShown = false
+    private var bubbleGeneration = 0
     private var outsideClickMonitor: Any?
     private var subscriptions = Set<AnyCancellable>()
 
@@ -23,12 +28,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         ball = FloatingPanel(contentRect: NSRect(origin: initialOrigin(), size: Self.ballSize))
-        let petView = PetView { [store, pet] in
+        petView = PetView { [store, pet] in
             PetParams.make(store: store, pet: pet, onDesktop: true)
         }
         let container = BallContainerView(frame: NSRect(origin: .zero, size: Self.ballSize), content: petView)
         container.onClick = { [weak self] in
             self?.pet.poke()
+            self?.petView.wake()
             self?.hideBubble()
             self?.toggleDetail()
         }
@@ -48,21 +54,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showBubble(a.text, for: 6)
         }.store(in: &subscriptions)
         // 刷新完成时弹一下
-        store.$refreshing.removeDuplicates().dropFirst().filter { !$0 }.sink { [weak self] _ in
-            self?.pet.poke()
+        store.$refreshing.removeDuplicates().dropFirst().sink { [weak self] refreshing in
+            if !refreshing { self?.pet.poke() }
+            self?.petView.wake()
         }.store(in: &subscriptions)
         store.start()
 
         // 非激活浮窗收不到稳定的 mouseEntered，改为定时看鼠标停在哪一段
-        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkHover() }
+        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkHover() }
         }
     }
 
     private func checkHover() {
-        let over = RingGeometry.provider(at: NSEvent.mouseLocation, center: pet.center, size: BallMetrics.size)
+        let over = RingGeometry.target(at: NSEvent.mouseLocation, center: pet.center, size: BallMetrics.size)
         if over != pet.hovered {
             pet.hovered = over
+            petView.wake()
             hover(over)
         }
     }
@@ -97,20 +105,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: 气泡
 
-    /// 停在哪一段就只显示那一家；离开或停在圆心时收起
-    private func hover(_ provider: ProviderID?) {
+    /// 停在哪一段就只显示那一家，停在圆心显示全部；离开时收起
+    private func hover(_ target: HoverTarget?) {
         hoverShow?.cancel()
-        guard let provider else {
+        guard let target else {
             hideBubble()
             return
         }
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.detail?.isVisible != true else { return }
-            self.showBubble(ProviderBubble(provider: provider, snapshot: self.store.snapshots[provider],
-                                           tail: self.opensLeft ? .trailing : .leading), for: nil)
+            guard let self, !self.detailShown else { return }
+            let tail: HorizontalEdge = self.opensLeft ? .trailing : .leading
+            switch target {
+            case .segment(let p):
+                self.showBubble(ProviderBubble(provider: p, snapshot: self.store.snapshots[p], tail: tail), for: nil)
+            case .center:
+                self.showBubble(AllProvidersBubble(snapshots: self.store.snapshots, tail: tail), for: nil)
+            }
         }
         hoverShow = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+        // 气泡已经开着时（在段之间移动）立刻切换，否则稍等一下避免鼠标划过就弹
+        DispatchQueue.main.asyncAfter(deadline: .now() + (bubbleShown ? 0 : 0.1), execute: work)
     }
 
     private func showBubble(_ text: String, for seconds: TimeInterval?) {
@@ -118,13 +132,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showBubble<Content: View>(_ content: Content, for seconds: TimeInterval?) {
-        guard detail?.isVisible != true else { return }
+        guard !detailShown else { return }
         let view = NSHostingView(rootView: content)
         view.frame.size = view.fittingSize
         if bubble == nil { bubble = FloatingPanel(contentRect: .zero) }
-        bubble?.contentView = view
-        positionBubble()
-        bubble?.orderFrontRegardless()
+        guard let bubble else { return }
+        bubbleGeneration += 1
+        let target = bubbleFrame(for: view.frame.size)
+        let wasShown = bubbleShown && bubble.isVisible
+        bubble.contentView = view
+        bubbleShown = true
+        if wasShown {
+            // 在段之间切换：直接换内容，窗口尺寸平滑过渡
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.16
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                bubble.animator().setFrame(target, display: true)
+                bubble.animator().alphaValue = 1
+            }
+        } else {
+            // 从球的方向滑出并淡入
+            bubble.setFrame(target.offsetBy(dx: opensLeft ? 10 : -10, dy: 0), display: false)
+            bubble.alphaValue = 0
+            bubble.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.2
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+                bubble.animator().setFrame(target, display: true)
+                bubble.animator().alphaValue = 1
+            }
+        }
         bubbleHide?.cancel()
         if let seconds {
             let work = DispatchWorkItem { [weak self] in self?.hideBubble() }
@@ -135,21 +172,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func hideBubble() {
         bubbleHide?.cancel()
-        bubble?.orderOut(nil)
+        hoverShow?.cancel()
+        guard bubbleShown, let bubble else { return }
+        bubbleShown = false
+        bubbleGeneration += 1
+        let generation = bubbleGeneration
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.14
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            bubble.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.bubbleGeneration == generation else { return }
+                bubble.orderOut(nil)
+            }
+        })
+    }
+
+    private func bubbleFrame(for size: NSSize) -> NSRect {
+        let b = ball.frame
+        let x = opensLeft ? b.minX - size.width + 10 : b.maxX - 10
+        return NSRect(x: x, y: b.midY - size.height / 2, width: size.width, height: size.height)
     }
 
     private func positionBubble() {
-        guard let bubble, let view = bubble.contentView else { return }
-        let size = view.fittingSize
-        let b = ball.frame
-        let x = opensLeft ? b.minX - size.width + 10 : b.maxX - 10
-        bubble.setFrame(NSRect(x: x, y: b.midY - size.height / 2, width: size.width, height: size.height), display: true)
+        guard let bubble, bubbleShown, let view = bubble.contentView else { return }
+        bubble.setFrame(bubbleFrame(for: view.fittingSize), display: true)
     }
 
     // MARK: 详情面板
 
     private func toggleDetail() {
-        if detail?.isVisible == true { hideDetail() } else { showDetail() }
+        if detailShown { hideDetail() } else { showDetail() }
     }
 
     private func showDetail() {
@@ -160,8 +214,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.contentViewController = controller
             detail = panel
         }
-        positionDetail()
-        detail?.orderFrontRegardless()
+        guard let detail else { return }
+        detailShown = true
+        let target = detailFrame() ?? detail.frame
+        // 从球的方向滑出并淡入
+        detail.setFrame(target.offsetBy(dx: opensLeft ? 14 : -14, dy: 0), display: false)
+        detail.alphaValue = 0
+        detail.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.24
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            detail.animator().setFrame(target, display: true)
+            detail.animator().alphaValue = 1
+        }
         store.refreshIfStale()
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.hideDetail() }
@@ -169,21 +234,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func hideDetail() {
-        detail?.orderOut(nil)
         if let m = outsideClickMonitor { NSEvent.removeMonitor(m) }
         outsideClickMonitor = nil
+        guard detailShown, let detail else { return }
+        detailShown = false
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            detail.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.detailShown else { return }
+                detail.orderOut(nil)
+            }
+        })
     }
 
-    private func positionDetail() {
-        guard let detail,
-              let screen = ball.screen ?? NSScreen.main,
-              let view = detail.contentViewController?.view
-        else { return }
+    private func detailFrame() -> NSRect? {
+        guard let detail, let screen = ball.screen ?? NSScreen.main,
+              let view = detail.contentViewController?.view else { return nil }
         let size = view.fittingSize
         let b = ball.frame, vf = screen.visibleFrame
         let x = opensLeft ? b.minX - size.width + 10 : b.maxX - 10
         let y = min(max(b.maxY - size.height, vf.minY), vf.maxY - size.height)
-        detail.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+        return NSRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    private func positionDetail() {
+        guard detailShown, let detail, let frame = detailFrame() else { return }
+        detail.setFrame(frame, display: true)
     }
 
     // MARK: 右键菜单
