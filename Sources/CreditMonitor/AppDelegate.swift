@@ -6,31 +6,67 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = QuotaStore()
+    private let pet = PetState()
     private var ball: FloatingPanel!
     private var detail: FloatingPanel?
+    private var bubble: FloatingPanel?
+    private var bubbleHide: DispatchWorkItem?
+    private var hoverShow: DispatchWorkItem?
+    private var hovering = false
+    private var hoverTimer: Timer?
     private var outsideClickMonitor: Any?
-    private var storeSubscription: AnyCancellable?
+    private var subscriptions = Set<AnyCancellable>()
 
     private static let originKey = "ballOrigin"
-    private static let ballSize = NSSize(width: BallView.diameter + 20, height: BallView.diameter + 20)
+    private static let ballSize = NSSize(width: BallMetrics.size, height: BallMetrics.size)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
         ball = FloatingPanel(contentRect: NSRect(origin: initialOrigin(), size: Self.ballSize))
-        let container = BallContainerView(frame: NSRect(origin: .zero, size: Self.ballSize), root: BallView(store: store))
-        container.onClick = { [weak self] in self?.toggleDetail() }
+        let petView = PetView { [store, pet] in
+            PetParams.make(store: store, pet: pet, showMoons: true, followMouse: true)
+        }
+        let container = BallContainerView(frame: NSRect(origin: .zero, size: Self.ballSize), content: petView)
+        container.onClick = { [weak self] in
+            self?.pet.poke()
+            self?.hideBubble()
+            self?.toggleDetail()
+        }
         container.onRightClick = { [weak self] event in self?.showMenu(event, in: container) }
-        container.onDragMove = { [weak self] in self?.positionDetail() }
+        container.onDragMove = { [weak self] in self?.ballMoved() }
         container.onDragEnd = { [weak self] in self?.saveOrigin() }
         ball.contentView = container
         ball.orderFrontRegardless()
+        ballMoved()
 
         // 详情面板内容高度变化时重新贴到球旁边
-        storeSubscription = store.objectWillChange.sink { [weak self] _ in
+        store.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.positionDetail() }
-        }
+        }.store(in: &subscriptions)
+        // 额度跌破或回满时桌宠主动说一句
+        store.$announcement.compactMap { $0 }.sink { [weak self] a in
+            self?.showBubble(a.text, for: 6)
+        }.store(in: &subscriptions)
+        // 刷新完成时弹一下
+        store.$refreshing.removeDuplicates().dropFirst().filter { !$0 }.sink { [weak self] _ in
+            self?.pet.poke()
+        }.store(in: &subscriptions)
         store.start()
+
+        // 非激活浮窗收不到稳定的 mouseEntered，改为定时看鼠标是否在球上
+        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkHover() }
+        }
+    }
+
+    private func checkHover() {
+        let m = NSEvent.mouseLocation
+        let inside = hypot(m.x - pet.center.x, m.y - pet.center.y) <= BallMetrics.size / 2 - 2
+        if inside != hovering {
+            hovering = inside
+            hover(inside)
+        }
     }
 
     // MARK: 位置
@@ -49,6 +85,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(NSStringFromPoint(ball.frame.origin), forKey: Self.originKey)
     }
 
+    private func ballMoved() {
+        pet.center = CGPoint(x: ball.frame.midX, y: ball.frame.midY)
+        positionDetail()
+        positionBubble()
+    }
+
+    /// 球在屏幕右半边时，面板和气泡放在左边
+    private var opensLeft: Bool {
+        guard let vf = (ball.screen ?? NSScreen.main)?.visibleFrame else { return true }
+        return ball.frame.midX > vf.midX
+    }
+
+    // MARK: 气泡
+
+    private func hover(_ inside: Bool) {
+        hoverShow?.cancel()
+        guard inside else {
+            hideBubble()
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.detail?.isVisible != true else { return }
+            self.showBubble(self.store.speech, for: nil)
+        }
+        hoverShow = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+    }
+
+    private func showBubble(_ text: String, for seconds: TimeInterval?) {
+        guard detail?.isVisible != true else { return }
+        let view = NSHostingView(rootView: BubbleView(text: text, tail: opensLeft ? .trailing : .leading))
+        view.frame.size = view.fittingSize
+        if bubble == nil { bubble = FloatingPanel(contentRect: .zero) }
+        bubble?.contentView = view
+        positionBubble()
+        bubble?.orderFrontRegardless()
+        bubbleHide?.cancel()
+        if let seconds {
+            let work = DispatchWorkItem { [weak self] in self?.hideBubble() }
+            bubbleHide = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        }
+    }
+
+    private func hideBubble() {
+        bubbleHide?.cancel()
+        bubble?.orderOut(nil)
+    }
+
+    private func positionBubble() {
+        guard let bubble, let view = bubble.contentView else { return }
+        let size = view.fittingSize
+        let b = ball.frame
+        let x = opensLeft ? b.minX - size.width + 10 : b.maxX - 10
+        bubble.setFrame(NSRect(x: x, y: b.midY - size.height / 2, width: size.width, height: size.height), display: true)
+    }
+
     // MARK: 详情面板
 
     private func toggleDetail() {
@@ -57,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showDetail() {
         if detail == nil {
-            let controller = NSHostingController(rootView: DetailView(store: store))
+            let controller = NSHostingController(rootView: DetailView(store: store, pet: pet))
             controller.sizingOptions = .preferredContentSize
             let panel = FloatingPanel(contentRect: .zero)
             panel.contentViewController = controller
@@ -84,8 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else { return }
         let size = view.fittingSize
         let b = ball.frame, vf = screen.visibleFrame
-        var x = b.maxX - 8
-        if x + size.width > vf.maxX { x = b.minX - size.width + 8 }
+        let x = opensLeft ? b.minX - size.width + 10 : b.maxX - 10
         let y = min(max(b.maxY - size.height, vf.minY), vf.maxY - size.height)
         detail.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
     }
@@ -94,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showMenu(_ event: NSEvent, in view: NSView) {
         hideDetail()
+        hideBubble()
         let menu = NSMenu()
         menu.addItem(item("立即刷新", #selector(refresh)))
         menu.addItem(item("设置 DeepSeek API Key…", #selector(setDeepSeekKey)))

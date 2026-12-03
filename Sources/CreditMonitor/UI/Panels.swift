@@ -20,7 +20,7 @@ final class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// 悬浮球的容器：自己处理拖动、单击、右键，鼠标事件不交给 SwiftUI
+/// 桌宠的容器：自己处理拖动、单击、右键，鼠标事件不交给 SwiftUI
 final class BallContainerView: NSView {
     var onClick: (() -> Void)?
     var onRightClick: ((NSEvent) -> Void)?
@@ -31,21 +31,19 @@ final class BallContainerView: NSView {
     private var startOrigin: NSPoint = .zero
     private var dragging = false
 
-    init<Content: View>(frame: NSRect, root: Content) {
+    init(frame: NSRect, content: NSView) {
         super.init(frame: frame)
-        let host = NSHostingView(rootView: root)
-        host.frame = bounds
-        host.autoresizingMask = [.width, .height]
-        addSubview(host)
+        content.frame = bounds
+        content.autoresizingMask = [.width, .height]
+        addSubview(content)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// 只有圆球范围内响应鼠标，四角透明区域点穿
+    /// 只有球和卫星轨道范围内响应鼠标，四角透明区域点穿
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
-        let r = BallView.diameter / 2
-        return hypot(local.x - bounds.midX, local.y - bounds.midY) <= r ? self : nil
+        return hypot(local.x - bounds.midX, local.y - bounds.midY) <= bounds.width / 2 - 2 ? self : nil
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

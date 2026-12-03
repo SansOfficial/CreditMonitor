@@ -15,15 +15,17 @@ enum ProviderID: String, CaseIterable, Identifiable {
         }
     }
 
-    var color: Color {
+    var cgColor: CGColor {
         switch self {
-        case .claude: Color(red: 0.85, green: 0.47, blue: 0.34)
-        case .codex: Color(red: 0.06, green: 0.64, blue: 0.50)
-        case .gemini: Color(red: 0.20, green: 0.63, blue: 0.96)
-        case .antigravity: Color(red: 0.63, green: 0.42, blue: 0.92)
-        case .deepseek: Color(red: 0.30, green: 0.36, blue: 1.00)
+        case .claude: CGColor(srgbRed: 0.85, green: 0.47, blue: 0.34, alpha: 1)
+        case .codex: CGColor(srgbRed: 0.06, green: 0.64, blue: 0.50, alpha: 1)
+        case .gemini: CGColor(srgbRed: 0.20, green: 0.63, blue: 0.96, alpha: 1)
+        case .antigravity: CGColor(srgbRed: 0.63, green: 0.42, blue: 0.92, alpha: 1)
+        case .deepseek: CGColor(srgbRed: 0.30, green: 0.36, blue: 1.00, alpha: 1)
         }
     }
+
+    var color: Color { Color(cgColor: cgColor) }
 }
 
 struct QuotaWindow: Identifiable, Hashable {
@@ -110,15 +112,21 @@ enum TimeText {
 
     static func reset(_ date: Date?, now: Date = Date()) -> String {
         guard let date else { return "" }
+        let s = until(date, now: now)
+        return s == "马上" ? "即将重置" : s + "重置"
+    }
+
+    /// "38 分钟后" / "2 小时 5 分后" / "12月7日 13:59 "
+    static func until(_ date: Date, now: Date = Date()) -> String {
         let s = date.timeIntervalSince(now)
-        if s <= 0 { return "即将重置" }
-        if s < 3600 { return "\(Int((s / 60).rounded(.up))) 分钟后重置" }
+        if s <= 0 { return "马上" }
+        if s < 3600 { return "\(Int((s / 60).rounded(.up))) 分钟后" }
         if s < 86400 {
             let h = Int(s / 3600)
             let m = Int(s.truncatingRemainder(dividingBy: 3600) / 60)
-            return m > 0 ? "\(h) 小时 \(m) 分后重置" : "\(h) 小时后重置"
+            return m > 0 ? "\(h) 小时 \(m) 分后" : "\(h) 小时后"
         }
-        return dayFormatter.string(from: date) + " 重置"
+        return dayFormatter.string(from: date) + " "
     }
 
     static func clock(_ date: Date) -> String { clockFormatter.string(from: date) }

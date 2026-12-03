@@ -1,141 +1,280 @@
 import SwiftUI
 
+/// 点开桌宠后的「夜空能量站」：四张订阅卡片 + DeepSeek 钱包
 struct DetailView: View {
     @ObservedObject var store: QuotaStore
+    let pet: PetState
+
+    private static let subscriptions: [ProviderID] = [.claude, .codex, .gemini, .antigravity]
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 12) {
                 header
-                ForEach(ProviderID.allCases) { p in
-                    ProviderSection(provider: p, snapshot: store.snapshots[p], now: context.date)
+                Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                    ForEach(0..<2) { row in
+                        GridRow {
+                            ForEach(Self.subscriptions[row * 2..<row * 2 + 2]) { p in
+                                ProviderCard(provider: p, snapshot: store.snapshots[p], now: context.date)
+                            }
+                        }
+                    }
                 }
+                WalletCard(snapshot: store.snapshots[.deepseek])
                 footer
             }
             .padding(14)
-            .frame(width: 380, alignment: .leading)
+            .frame(width: 404)
         }
-        .background(VisualEffect().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08)))
+        .background(NightSky())
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.12)))
+        .environment(\.colorScheme, .dark)
         .padding(8)
     }
 
     private var header: some View {
-        HStack {
-            Text("AI 额度").font(.system(size: 14, weight: .semibold))
-            Spacer()
-            Button {
-                store.refreshNow()
-            } label: {
-                if store.refreshing {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                }
-            }
-            .buttonStyle(.borderless)
-            .frame(width: 18, height: 18)
-            .help("立即刷新")
+        HStack(spacing: 12) {
+            PetAvatar(store: store, pet: pet)
+                .frame(width: 40, height: 40)
+            SpeechBubble(text: store.speech, maxWidth: 260)
+            Spacer(minLength: 0)
+            RefreshButton(refreshing: store.refreshing) { store.refreshNow() }
         }
     }
 
     private var footer: some View {
-        Text(store.lastRefresh.map { "更新于 \(TimeText.clock($0)) · 每 5 分钟自动刷新" } ?? "正在读取…")
-            .font(.system(size: 11))
-            .foregroundStyle(.tertiary)
+        HStack {
+            Text(store.lastRefresh.map { "\(TimeText.clock($0)) 更新 · 每 5 分钟巡逻一次" } ?? "正在巡逻…")
+            Spacer()
+            Text("右键桌宠有更多选项")
+        }
+        .font(.system(size: 10, weight: .medium, design: .rounded))
+        .foregroundStyle(.white.opacity(0.35))
     }
 }
 
-struct ProviderSection: View {
+struct RefreshButton: View {
+    let refreshing: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !refreshing)) { tl in
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12, weight: .bold))
+                    .rotationEffect(.degrees(refreshing ? tl.date.timeIntervalSinceReferenceDate * 360 : 0))
+            }
+            .foregroundStyle(.white.opacity(0.85))
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(.white.opacity(0.1)))
+        }
+        .buttonStyle(.plain)
+        .help("立即刷新")
+    }
+}
+
+struct ProviderCard: View {
     let provider: ProviderID
     let snapshot: ProviderSnapshot?
     let now: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Circle().fill(provider.color).frame(width: 7, height: 7)
-                Text(provider.title).font(.system(size: 13, weight: .semibold))
-                if let plan = snapshot?.plan {
-                    Text(plan)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
+                GaugeRing(fill: snapshot?.ringFill, color: provider.color)
+                    .frame(width: 46, height: 46)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(provider.title)
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text(snapshot?.plan ?? " ")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(.primary.opacity(0.07), in: Capsule())
-                }
-                Spacer()
-                if let balance = snapshot?.balance {
-                    Text(balance)
-                        .font(.system(size: provider == .deepseek ? 14 : 11, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(provider == .deepseek ? .primary : .secondary)
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
                 }
             }
-            if let snapshot {
-                ForEach(snapshot.windows) { w in
-                    WindowRow(window: w, color: provider.color, now: now)
+            if let s = snapshot {
+                ForEach(s.windows) { w in
+                    MiniBar(window: w, color: provider.color, now: now)
                 }
-                if let detail = snapshot.detail {
-                    Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+                if let balance = s.balance {
+                    Text(balance)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.55))
                 }
-                if let error = snapshot.error {
-                    Text(snapshot.stale ? "刷新失败（显示上次数据）：\(error)" : error)
-                        .font(.system(size: 11))
-                        .foregroundStyle(snapshot.stale ? Color.orange : Color.red)
+                if let error = s.error {
+                    Text(s.stale ? "刷新失败，显示上次数据：\(error)" : error)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(s.stale ? Color.orange : Color(red: 1, green: 0.5, blue: 0.5))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                Text("读取中…").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text("读取中…")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.4))
             }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(CardBackground(color: provider.color))
     }
 }
 
-struct WindowRow: View {
+struct MiniBar: View {
     let window: QuotaWindow
     let color: Color
     let now: Date
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(window.label)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(width: 74, alignment: .leading)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(window.label)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text("\(Int((window.remaining * 100).rounded()))%")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(tint)
+            }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.primary.opacity(0.08))
-                    Capsule().fill(barColor).frame(width: max(0, geo.size.width * window.remaining))
+                    Capsule().fill(.white.opacity(0.08))
+                    Capsule()
+                        .fill(LinearGradient(colors: [tint.opacity(0.55), tint], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(window.remaining > 0 ? 5 : 0, geo.size.width * window.remaining))
+                        .shadow(color: tint.opacity(0.6), radius: 3)
                 }
             }
-            .frame(height: 6)
-            Text("\(Int((window.remaining * 100).rounded()))%")
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .frame(width: 34, alignment: .trailing)
-            Text(TimeText.reset(window.resetsAt, now: now))
-                .font(.system(size: 10).monospacedDigit())
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .frame(width: 104, alignment: .trailing)
+            .frame(height: 5)
+            if let reset = window.resetsAt, window.remaining < 0.995 {
+                Text("\(TimeText.until(reset, now: now))回满")
+                    .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.38))
+            }
         }
     }
 
-    private var barColor: Color {
-        if window.remaining < 0.1 { return .red }
+    private var tint: Color {
+        if window.remaining < 0.1 { return Color(red: 1, green: 0.4, blue: 0.42) }
         if window.remaining < 0.3 { return .orange }
         return color
     }
 }
 
-struct VisualEffect: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .popover
-        v.blendingMode = .behindWindow
-        v.state = .active
-        return v
+struct GaugeRing: View {
+    let fill: Double?
+    let color: Color
+
+    var body: some View {
+        let f = fill ?? 0
+        let tint = f < 0.1 && fill != nil ? Color(red: 1, green: 0.4, blue: 0.42) : color
+        ZStack {
+            Circle().stroke(tint.opacity(0.16), lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: f)
+                .stroke(AngularGradient(colors: [tint.opacity(0.5), tint], center: .center,
+                                        startAngle: .degrees(0), endAngle: .degrees(360 * max(f, 0.01))),
+                        style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: tint.opacity(0.5), radius: 4)
+            if let fill {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text("\(Int((fill * 100).rounded()))")
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    Text("%").font(.system(size: 8, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(.white)
+            } else {
+                Text("--").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.4))
+            }
+        }
+        .animation(.easeOut(duration: 0.6), value: f)
+    }
+}
+
+struct WalletCard: View {
+    let snapshot: ProviderSnapshot?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().fill(LinearGradient(colors: [Color(red: 0.45, green: 0.52, blue: 1), ProviderID.deepseek.color],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                Text("¥").font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+            }
+            .frame(width: 40, height: 40)
+            .shadow(color: ProviderID.deepseek.color.opacity(0.6), radius: 6)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("DeepSeek").font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Text(snapshot?.error ?? snapshot?.detail ?? "读取中…")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(snapshot?.error != nil ? Color(red: 1, green: 0.5, blue: 0.5) : .white.opacity(0.5))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(snapshot?.balance ?? "--")
+                    .font(.system(size: 22, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                if let fill = snapshot?.ringFill {
+                    let (label, tint) = status(fill)
+                    Text(label)
+                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(tint.opacity(0.16)))
+                }
+            }
+        }
+        .padding(12)
+        .background(CardBackground(color: ProviderID.deepseek.color))
     }
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+    private func status(_ fill: Double) -> (String, Color) {
+        if fill <= 0 { return ("已停用", Color(red: 1, green: 0.45, blue: 0.45)) }
+        if fill < 1 { return ("余额告急", .orange) }
+        return ("余额充足", Color(red: 0.4, green: 0.9, blue: 0.7))
+    }
+}
+
+struct CardBackground: View {
+    let color: Color
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        ZStack {
+            shape.fill(.white.opacity(0.05))
+            RadialGradient(colors: [color.opacity(0.32), .clear], center: .topLeading, startRadius: 0, endRadius: 150)
+                .clipShape(shape)
+            shape.strokeBorder(color.opacity(0.28), lineWidth: 1)
+        }
+    }
+}
+
+/// 深蓝夜空底色，带固定位置的星星
+struct NightSky: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.09, green: 0.11, blue: 0.21), Color(red: 0.04, green: 0.05, blue: 0.11)],
+                           startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [Color(red: 0.55, green: 0.35, blue: 0.95).opacity(0.22), .clear],
+                           center: .topTrailing, startRadius: 0, endRadius: 260)
+            Canvas { ctx, size in
+                var seed: UInt64 = 20261203
+                func next() -> Double {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return Double(seed >> 33) / Double(1 << 31)
+                }
+                for _ in 0..<46 {
+                    let p = CGPoint(x: next() * size.width, y: next() * size.height)
+                    let r = 0.4 + next() * 0.9
+                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)),
+                             with: .color(.white.opacity(0.15 + next() * 0.35)))
+                }
+            }
+        }
+    }
 }
