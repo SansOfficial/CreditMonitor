@@ -12,7 +12,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var bubble: FloatingPanel?
     private var bubbleHide: DispatchWorkItem?
     private var hoverShow: DispatchWorkItem?
-    private var hovering = false
     private var hoverTimer: Timer?
     private var outsideClickMonitor: Any?
     private var subscriptions = Set<AnyCancellable>()
@@ -44,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.positionDetail() }
         }.store(in: &subscriptions)
-        // 额度跌破或回满时桌宠主动说一句
+        // 额度跌破或回满时主动提醒一句
         store.$announcement.compactMap { $0 }.sink { [weak self] a in
             self?.showBubble(a.text, for: 6)
         }.store(in: &subscriptions)
@@ -54,18 +53,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }.store(in: &subscriptions)
         store.start()
 
-        // 非激活浮窗收不到稳定的 mouseEntered，改为定时看鼠标是否在球上
+        // 非激活浮窗收不到稳定的 mouseEntered，改为定时看鼠标停在哪一段
         hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkHover() }
         }
     }
 
     private func checkHover() {
-        let m = NSEvent.mouseLocation
-        let inside = hypot(m.x - pet.center.x, m.y - pet.center.y) <= BallMetrics.size / 2 - 2
-        if inside != hovering {
-            hovering = inside
-            hover(inside)
+        let over = RingGeometry.provider(at: NSEvent.mouseLocation, center: pet.center, size: BallMetrics.size)
+        if over != pet.hovered {
+            pet.hovered = over
+            hover(over)
         }
     }
 
@@ -99,37 +97,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: 气泡
 
-    private func hover(_ inside: Bool) {
+    /// 停在哪一段就只显示那一家；离开或停在圆心时收起
+    private func hover(_ provider: ProviderID?) {
         hoverShow?.cancel()
-        guard inside else {
+        guard let provider else {
             hideBubble()
             return
         }
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.detail?.isVisible != true else { return }
-            self.showBubble(self.store.speech, rows: self.hoverRows(), for: nil)
+            self.showBubble(ProviderBubble(provider: provider, snapshot: self.store.snapshots[provider],
+                                           tail: self.opensLeft ? .trailing : .leading), for: nil)
         }
         hoverShow = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
     }
 
-    /// 悬停时列出每家的剩余，顺序和球里的能量柱一致
-    private func hoverRows() -> [BubbleRow] {
-        ProviderID.allCases.map { p in
-            let s = store.snapshots[p]
-            let value: String
-            if let s, s.ringFill != nil {
-                value = p == .deepseek ? (s.balance ?? "--") : "\(Int(((s.ringFill ?? 0) * 100).rounded()))%"
-            } else {
-                value = s?.error != nil ? "出错" : "--"
-            }
-            return BubbleRow(provider: p, value: value, low: (s?.ringFill ?? 1) < 0.15 || (s?.error != nil && s?.ringFill == nil))
-        }
+    private func showBubble(_ text: String, for seconds: TimeInterval?) {
+        showBubble(BubbleView(text: text, tail: opensLeft ? .trailing : .leading), for: seconds)
     }
 
-    private func showBubble(_ text: String, rows: [BubbleRow] = [], for seconds: TimeInterval?) {
+    private func showBubble<Content: View>(_ content: Content, for seconds: TimeInterval?) {
         guard detail?.isVisible != true else { return }
-        let view = NSHostingView(rootView: BubbleView(text: text, rows: rows, tail: opensLeft ? .trailing : .leading))
+        let view = NSHostingView(rootView: content)
         view.frame.size = view.fittingSize
         if bubble == nil { bubble = FloatingPanel(contentRect: .zero) }
         bubble?.contentView = view

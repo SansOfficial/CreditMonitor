@@ -42,6 +42,8 @@ struct ProviderSnapshot {
     var windows: [QuotaWindow] = []
     /// 余额类展示（DeepSeek 余额、Codex credits）
     var balance: String?
+    /// 圆心放得下的余额，例如 ¥1504
+    var balanceShort: String?
     var detail: String?
     /// 悬浮球外圈这一段的填充比例；nil 表示没有数据
     var ringFill: Double?
@@ -50,6 +52,12 @@ struct ProviderSnapshot {
     var stale = false
 
     init(provider: ProviderID) { self.provider = provider }
+
+    /// 悬停时圆心显示的读数：DeepSeek 显示余额，订阅显示剩余百分比
+    var shortValue: String? {
+        if provider == .deepseek, ringFill != nil { return balanceShort ?? balance }
+        return ringFill.map { "\(Int(($0 * 100).rounded()))%" }
+    }
 
     mutating func finishWindows() {
         ringFill = windows.map(\.remaining).min()

@@ -33,6 +33,7 @@ enum DeepSeekProvider {
             let symbol = info["currency"] as? String == "USD" ? "$" : "¥"
             func money(_ v: Any?) -> String { symbol + String(format: "%.2f", number(v) ?? 0) }
             snap.balance = money(info["total_balance"])
+            snap.balanceShort = symbol + (total >= 100 ? String(format: "%.0f", total) : String(format: "%.1f", total))
             snap.detail = "充值 \(money(info["topped_up_balance"])) · 赠送 \(money(info["granted_balance"]))"
             let available = o["is_available"] as? Bool ?? (total > 0)
             if !available { snap.detail = "余额不足，API 已不可用" }

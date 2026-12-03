@@ -1,10 +1,6 @@
 import AppKit
 import Combine
 
-enum Mood {
-    case happy, neutral, sad, unknown
-}
-
 /// 桌宠主动冒出来的一句话（额度跌破或回满时）
 struct Announcement: Equatable {
     let id = UUID()
@@ -74,17 +70,7 @@ final class QuotaStore: ObservableObject {
         }
     }
 
-    // MARK: - 桌宠的状态和台词
-
-    /// 最紧张那家的剩余比例，决定表情
-    var lowest: Double? { snapshots.values.compactMap(\.ringFill).min() }
-
-    var mood: Mood {
-        guard let lowest else { return .unknown }
-        if lowest >= 0.5 { return .happy }
-        if lowest >= 0.15 { return .neutral }
-        return .sad
-    }
+    // MARK: - 提示语
 
     /// 一句话说清现在最要紧的事
     var speech: String {
