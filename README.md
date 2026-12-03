@@ -2,7 +2,7 @@
 
 macOS 桌面上的五段刻度环，常驻显示各家 AI 订阅的剩余额度。
 
-- 圆环等分五段，从 12 点起顺时针：Claude（橙）、Codex（绿）、Gemini（蓝）、Antigravity（紫）、DeepSeek（金）
+- 圆环等分五段，从 12 点起顺时针：Claude、Codex、Gemini、Antigravity、DeepSeek，颜色取自各家 App 图标的主题色（Claude 陶土橙、Codex 青蓝到粉紫、Gemini 蓝绿黄、Antigravity 红黄绿蓝、DeepSeek 鲸鱼蓝），段内是对应的渐变
 - 每段按剩余比例顺时针填色，段内刻度是 25% / 50% / 75%；订阅取最紧的时间窗口，DeepSeek 以 ¥10 为满
 - 低于 10% 的段描边并亮红点；读不到数据的段显示灰色虚线框
 - 鼠标停在哪一段：那段外扩、其余变暗，圆心显示读数，旁边只弹出这一家的详情（各窗口剩余和回满时间，DeepSeek 显示余额）
@@ -14,7 +14,7 @@ macOS 桌面上的五段刻度环，常驻显示各家 AI 订阅的剩余额度�
 - 右键：立即刷新 / 设置 DeepSeek API Key / 开机自动启动 / 退出
 - 每 5 分钟、唤醒后、打开详情时（距上次超过 1 分钟）自动刷新
 
-刻度环用 CoreGraphics 绘制，有动画时 60 帧，静止时只低频检查变化。设计稿见 `design/scale-ring.png`。
+刻度环用 CoreGraphics 绘制，有动画时 60 帧，静止时只低频检查变化。
 
 ## 数据来源
 

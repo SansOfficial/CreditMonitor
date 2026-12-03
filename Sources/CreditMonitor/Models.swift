@@ -15,17 +15,38 @@ enum ProviderID: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 主题色渐变，取自各家 App 图标；(位置 0...1, 颜色)
+    var palette: [(CGFloat, CGColor)] {
+        switch self {
+        case .claude: [(0, hex(0xE8916B)), (1, hex(0xD2734D))]
+        case .codex: [(0, hex(0x2BB2FF)), (0.55, hex(0x8FA8FF)), (1, hex(0xF39FD2))]
+        case .gemini: [(0, hex(0x4285F4)), (0.55, hex(0x46A5F2)), (0.78, hex(0x27D387)), (0.9, hex(0xFFD53F)), (1, hex(0xFF8278))]
+        case .antigravity: [(0, hex(0xEF5A3C)), (0.3, hex(0xF4B43C)), (0.62, hex(0x44C07A)), (1, hex(0x3D7BF7))]
+        case .deepseek: [(0, hex(0x6A86FF)), (1, hex(0x4D6BFE))]
+        }
+    }
+
+    /// 单色场合（文字、描边、光晕）用的代表色
     var cgColor: CGColor {
         switch self {
-        case .claude: CGColor(srgbRed: 0.85, green: 0.47, blue: 0.34, alpha: 1)
-        case .codex: CGColor(srgbRed: 0.06, green: 0.64, blue: 0.50, alpha: 1)
-        case .gemini: CGColor(srgbRed: 0.20, green: 0.63, blue: 0.96, alpha: 1)
-        case .antigravity: CGColor(srgbRed: 0.63, green: 0.42, blue: 0.92, alpha: 1)
-        case .deepseek: CGColor(srgbRed: 0.96, green: 0.71, blue: 0.16, alpha: 1)
+        case .claude: hex(0xD97757)
+        case .codex: hex(0x4FB4FF)
+        case .gemini: hex(0x4285F4)
+        case .antigravity: hex(0x44C07A)
+        case .deepseek: hex(0x4D6BFE)
         }
     }
 
     var color: Color { Color(cgColor: cgColor) }
+
+    var gradient: Gradient {
+        Gradient(stops: palette.map { .init(color: Color(cgColor: $0.1), location: $0.0) })
+    }
+}
+
+private func hex(_ v: UInt32) -> CGColor {
+    CGColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
+            blue: CGFloat(v & 0xFF) / 255, alpha: 1)
 }
 
 struct QuotaWindow: Identifiable, Hashable {

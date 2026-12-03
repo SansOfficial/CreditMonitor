@@ -61,7 +61,9 @@ struct ProviderDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 2).fill(provider.color).frame(width: 6, height: 13)
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(LinearGradient(gradient: provider.gradient, startPoint: .top, endPoint: .bottom))
+                    .frame(width: 6, height: 13)
                 Text(provider.title)
                     .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)

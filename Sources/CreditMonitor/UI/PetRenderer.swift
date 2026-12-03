@@ -41,7 +41,7 @@ enum RingGeometry {
 /// 某一时刻组件「应该」是什么样（目标值）；PetView 负责把画面缓动过去
 struct PetParams {
     /// 每家一段，从 12 点起顺时针；fill 为剩余比例，nil 表示没有数据
-    var segments: [(color: CGColor, fill: Double?)]
+    var segments: [(provider: ProviderID, fill: Double?)]
     var hovered: HoverTarget?
     /// 悬停某段时圆心显示的读数
     var centerText: (text: String, color: CGColor)?
@@ -58,7 +58,7 @@ struct PetParams {
             center = (store.snapshots[p]?.shortValue ?? "--", p.cgColor)
         }
         return PetParams(
-            segments: ProviderID.allCases.map { ($0.cgColor, store.snapshots[$0]?.ringFill) },
+            segments: ProviderID.allCases.map { ($0, store.snapshots[$0]?.ringFill) },
             hovered: hovered,
             centerText: center,
             refreshing: store.refreshing,
@@ -69,7 +69,7 @@ struct PetParams {
 
 /// 实际画到屏幕上的一帧：数值都是缓动后的
 struct RingFrame {
-    var colors: [CGColor] = []
+    var providers: [ProviderID] = []
     var fills: [CGFloat?] = []
     /// 每段外扩程度 0...1
     var lift: [CGFloat] = []
@@ -97,13 +97,13 @@ struct RingFrame {
         var moving = false
         let n = p.segments.count
         if fills.count != n {
-            colors = p.segments.map(\.color)
+            providers = p.segments.map(\.provider)
             fills = Array(repeating: nil, count: n)
             lift = Array(repeating: 0, count: n)
         }
         onDesktop = p.onDesktop
         for i in 0..<n {
-            colors[i] = p.segments[i].color
+            providers[i] = p.segments[i].provider
             if let target = p.segments[i].fill {
                 // 第一次拿到数据时从 0 扫到当前值
                 var f = fills[i] ?? 0
@@ -258,16 +258,22 @@ enum PetRenderer {
             let outer = rOut + 3 * k * f.lift[i]
             let alpha = 1 - 0.65 * f.dim * (1 - f.lift[i])
             let full = sector(c, rIn, outer, start, end)
-            let color = f.colors[i]
+            let provider = f.providers[i]
+            let color = provider.cgColor
+            // 渐变沿着这一段的弧从起点铺到终点
+            let rm = (rIn + outer) / 2
+            let from = CGPoint(x: c.x + rm * cos(start), y: c.y + rm * sin(start))
+            let to = CGPoint(x: c.x + rm * cos(end), y: c.y + rm * sin(end))
 
             guard let fill = f.fills[i] else {
                 ctx.fill(full, gray(0.5, 0.25 * alpha))
                 ctx.stroke(full, gray(0.6, 0.6 * alpha), width: 1 * k, dash: [2 * k, 2 * k], cap: .butt)
                 continue
             }
-            ctx.fill(full, color.copy(alpha: 0.22 * alpha)!)
+            ctx.fillLinear(full, stops: provider.palette, from: from, to: to, alpha: 0.22 * alpha)
             if fill > 0.001 {
-                ctx.fill(sector(c, rIn, outer, start, start + (end - start) * min(1, fill)), color.copy(alpha: alpha)!)
+                ctx.fillLinear(sector(c, rIn, outer, start, start + (end - start) * min(1, fill)),
+                               stops: provider.palette, from: from, to: to, alpha: alpha)
             }
             // 25/50/75% 刻度
             for q in 1...3 {
@@ -278,7 +284,7 @@ enum PetRenderer {
             }
             if fill < 0.1 {
                 ctx.stroke(full, color.copy(alpha: alpha)!, width: 1.4 * k)
-                let mid = (start + end) / 2, rm = (rIn + outer) / 2
+                let mid = (start + end) / 2
                 let dot = CGPoint(x: c.x + rm * cos(mid), y: c.y + rm * sin(mid))
                 ctx.fill(circle(dot, 3.6 * k), gray(1, 0.9 * alpha))
                 ctx.fill(circle(dot, 2.7 * k), rgb(0.95, 0.30, 0.30, alpha))
@@ -297,7 +303,7 @@ enum PetRenderer {
                 let d = CGPoint(x: c.x + coreR * 0.42 * cos(angle), y: c.y + coreR * 0.42 * sin(angle))
                 // 圆心读数出现时让位，避免和数字叠在一起
                 let a = f.centerGlow * (1 - f.textAppear)
-                ctx.fill(circle(d, 1.9 * k * a), f.colors[j].copy(alpha: a)!)
+                ctx.fill(circle(d, 1.9 * k * a), f.providers[j].cgColor.copy(alpha: a)!)
             }
         }
         if let text = f.text, f.textAppear > 0.01 {
@@ -385,6 +391,18 @@ private extension CGContext {
         setLineCap(cap)
         setLineDash(phase: 0, lengths: dash)
         strokePath()
+        restoreGState()
+    }
+
+    /// 用多段颜色的线性渐变填充 path，整体乘上 alpha
+    func fillLinear(_ path: CGPath, stops: [(CGFloat, CGColor)], from: CGPoint, to: CGPoint, alpha: CGFloat) {
+        guard let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: stops.map(\.1) as CFArray,
+                                 locations: stops.map(\.0)) else { return }
+        saveGState()
+        setAlpha(alpha)
+        addPath(path)
+        clip()
+        drawLinearGradient(g, start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         restoreGState()
     }
 

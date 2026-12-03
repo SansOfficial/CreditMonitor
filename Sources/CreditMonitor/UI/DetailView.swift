@@ -82,7 +82,7 @@ struct ProviderCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
-                GaugeRing(fill: snapshot?.ringFill, color: provider.color)
+                GaugeRing(fill: snapshot?.ringFill, provider: provider)
                     .frame(width: 46, height: 46)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(provider.title)
@@ -96,7 +96,7 @@ struct ProviderCard: View {
             }
             if let s = snapshot {
                 ForEach(s.windows) { w in
-                    MiniBar(window: w, color: provider.color, now: now)
+                    MiniBar(window: w, provider: provider, now: now)
                 }
                 if let balance = s.balance {
                     Text(balance)
@@ -123,7 +123,7 @@ struct ProviderCard: View {
 
 struct MiniBar: View {
     let window: QuotaWindow
-    let color: Color
+    let provider: ProviderID
     let now: Date
 
     var body: some View {
@@ -141,10 +141,14 @@ struct MiniBar: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.08))
+                    // 主题色渐变铺满整条，按剩余比例露出
                     Capsule()
-                        .fill(LinearGradient(colors: [tint.opacity(0.55), tint], startPoint: .leading, endPoint: .trailing))
-                        .frame(width: max(window.remaining > 0 ? 5 : 0, geo.size.width * window.remaining))
-                        .shadow(color: tint.opacity(0.6), radius: 3)
+                        .fill(LinearGradient(gradient: provider.gradient, startPoint: .leading, endPoint: .trailing))
+                        .frame(width: geo.size.width)
+                        .mask(alignment: .leading) {
+                            Capsule().frame(width: max(window.remaining > 0 ? 5 : 0, geo.size.width * window.remaining))
+                        }
+                        .shadow(color: tint.opacity(0.5), radius: 3)
                 }
             }
             .frame(height: 5)
@@ -159,24 +163,25 @@ struct MiniBar: View {
     private var tint: Color {
         if window.remaining < 0.1 { return Color(red: 1, green: 0.4, blue: 0.42) }
         if window.remaining < 0.3 { return .orange }
-        return color
+        return provider.color
     }
 }
 
 struct GaugeRing: View {
     let fill: Double?
-    let color: Color
+    let provider: ProviderID
 
     var body: some View {
         let f = fill ?? 0
-        let tint = f < 0.1 && fill != nil ? Color(red: 1, green: 0.4, blue: 0.42) : color
+        let low = f < 0.1 && fill != nil
+        let tint = low ? Color(red: 1, green: 0.4, blue: 0.42) : provider.color
+        let ring = low ? AngularGradient(colors: [tint, tint], center: .center)
+            : AngularGradient(gradient: provider.gradient, center: .center)
         ZStack {
-            Circle().stroke(tint.opacity(0.16), lineWidth: 5)
+            Circle().stroke(ring.opacity(0.18), lineWidth: 5).rotationEffect(.degrees(-90))
             Circle()
                 .trim(from: 0, to: f)
-                .stroke(AngularGradient(colors: [tint.opacity(0.5), tint], center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(360 * max(f, 0.01))),
-                        style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .stroke(ring, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .shadow(color: tint.opacity(0.5), radius: 4)
             if let fill {
@@ -200,7 +205,7 @@ struct WalletCard: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle().fill(LinearGradient(colors: [Color(red: 1, green: 0.86, blue: 0.45), ProviderID.deepseek.color],
+                Circle().fill(LinearGradient(gradient: ProviderID.deepseek.gradient,
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
                 Text("¥").font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(.white)
             }
