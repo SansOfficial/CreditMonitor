@@ -189,10 +189,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         })
     }
 
+    /// 气泡竖直方向对准组件中心，但不超出屏幕
     private func bubbleFrame(for size: NSSize) -> NSRect {
         let b = ball.frame
         let x = opensLeft ? b.minX - size.width + 10 : b.maxX - 10
-        return NSRect(x: x, y: b.midY - size.height / 2, width: size.width, height: size.height)
+        var y = b.midY - size.height / 2
+        if let vf = (ball.screen ?? NSScreen.main)?.visibleFrame {
+            y = min(max(y, vf.minY), vf.maxY - size.height)
+        }
+        return NSRect(x: x, y: y, width: size.width, height: size.height)
     }
 
     private func positionBubble() {
