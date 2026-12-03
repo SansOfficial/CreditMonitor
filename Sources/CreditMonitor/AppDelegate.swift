@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         ball = FloatingPanel(contentRect: NSRect(origin: initialOrigin(), size: Self.ballSize))
         let petView = PetView { [store, pet] in
-            PetParams.make(store: store, pet: pet, showMoons: true, followMouse: true)
+            PetParams.make(store: store, pet: pet, onDesktop: true)
         }
         let container = BallContainerView(frame: NSRect(origin: .zero, size: Self.ballSize), content: petView)
         container.onClick = { [weak self] in
@@ -107,15 +107,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.detail?.isVisible != true else { return }
-            self.showBubble(self.store.speech, for: nil)
+            self.showBubble(self.store.speech, rows: self.hoverRows(), for: nil)
         }
         hoverShow = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
 
-    private func showBubble(_ text: String, for seconds: TimeInterval?) {
+    /// 悬停时列出每家的剩余，顺序和球里的能量柱一致
+    private func hoverRows() -> [BubbleRow] {
+        ProviderID.allCases.map { p in
+            let s = store.snapshots[p]
+            let value: String
+            if let s, s.ringFill != nil {
+                value = p == .deepseek ? (s.balance ?? "--") : "\(Int(((s.ringFill ?? 0) * 100).rounded()))%"
+            } else {
+                value = s?.error != nil ? "出错" : "--"
+            }
+            return BubbleRow(provider: p, value: value, low: (s?.ringFill ?? 1) < 0.15 || (s?.error != nil && s?.ringFill == nil))
+        }
+    }
+
+    private func showBubble(_ text: String, rows: [BubbleRow] = [], for seconds: TimeInterval?) {
         guard detail?.isVisible != true else { return }
-        let view = NSHostingView(rootView: BubbleView(text: text, tail: opensLeft ? .trailing : .leading))
+        let view = NSHostingView(rootView: BubbleView(text: text, rows: rows, tail: opensLeft ? .trailing : .leading))
         view.frame.size = view.fittingSize
         if bubble == nil { bubble = FloatingPanel(contentRect: .zero) }
         bubble?.contentView = view

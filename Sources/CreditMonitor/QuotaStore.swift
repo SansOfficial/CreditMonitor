@@ -79,12 +79,6 @@ final class QuotaStore: ObservableObject {
     /// 最紧张那家的剩余比例，决定表情
     var lowest: Double? { snapshots.values.compactMap(\.ringFill).min() }
 
-    /// 各家剩余比例的平均值，决定能量液高度
-    var average: Double? {
-        let fills = snapshots.values.compactMap(\.ringFill)
-        return fills.isEmpty ? nil : fills.reduce(0, +) / Double(fills.count)
-    }
-
     var mood: Mood {
         guard let lowest else { return .unknown }
         if lowest >= 0.5 { return .happy }

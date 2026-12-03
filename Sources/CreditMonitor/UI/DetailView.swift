@@ -37,7 +37,7 @@ struct DetailView: View {
         HStack(spacing: 12) {
             PetAvatar(store: store, pet: pet)
                 .frame(width: 40, height: 40)
-            SpeechBubble(text: store.speech, maxWidth: 260)
+            SpeechBubble { SpeechText(text: store.speech, maxWidth: 260) }
             Spacer(minLength: 0)
             RefreshButton(refreshing: store.refreshing) { store.refreshNow() }
         }
@@ -200,7 +200,7 @@ struct WalletCard: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle().fill(LinearGradient(colors: [Color(red: 0.45, green: 0.52, blue: 1), ProviderID.deepseek.color],
+                Circle().fill(LinearGradient(colors: [Color(red: 1, green: 0.86, blue: 0.45), ProviderID.deepseek.color],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
                 Text("¥").font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(.white)
             }

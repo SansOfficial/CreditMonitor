@@ -21,7 +21,7 @@ enum ProviderID: String, CaseIterable, Identifiable {
         case .codex: CGColor(srgbRed: 0.06, green: 0.64, blue: 0.50, alpha: 1)
         case .gemini: CGColor(srgbRed: 0.20, green: 0.63, blue: 0.96, alpha: 1)
         case .antigravity: CGColor(srgbRed: 0.63, green: 0.42, blue: 0.92, alpha: 1)
-        case .deepseek: CGColor(srgbRed: 0.30, green: 0.36, blue: 1.00, alpha: 1)
+        case .deepseek: CGColor(srgbRed: 0.96, green: 0.71, blue: 0.16, alpha: 1)
         }
     }
 
