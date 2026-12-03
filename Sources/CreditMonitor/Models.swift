@@ -63,7 +63,7 @@ struct ProviderSnapshot {
     var windows: [QuotaWindow] = []
     /// 余额类展示（DeepSeek 余额、Codex credits）
     var balance: String?
-    /// 圆心放得下的余额，例如 ¥1504
+    /// 圆心放得下的余额，例如 ¥120
     var balanceShort: String?
     var detail: String?
     /// 悬浮球外圈这一段的填充比例；nil 表示没有数据
