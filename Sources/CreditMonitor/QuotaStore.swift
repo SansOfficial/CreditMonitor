@@ -53,10 +53,9 @@ final class QuotaStore: ObservableObject {
     nonisolated static func fetchAll() async -> [ProviderSnapshot] {
         async let claude = ClaudeProvider.fetch()
         async let codex = CodexProvider.fetch()
-        async let gemini = GoogleProviders.fetchGemini()
-        async let antigravity = GoogleProviders.fetchAntigravity()
+        async let antigravity = AntigravityProvider.fetch()
         async let deepseek = DeepSeekProvider.fetch()
-        return await [claude, codex, gemini, antigravity, deepseek]
+        return await [claude, codex, antigravity, deepseek]
     }
 
     /// 刷新失败时保留上一次成功的数据，标记为过期并带上错误原因

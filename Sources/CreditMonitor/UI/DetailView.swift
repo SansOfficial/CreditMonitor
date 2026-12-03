@@ -1,23 +1,23 @@
 import SwiftUI
 
-/// 点开桌宠后的「夜空能量站」：四张订阅卡片 + DeepSeek 钱包
+/// 点开组件后的详情面板：三张订阅卡片 + DeepSeek 钱包
 struct DetailView: View {
     @ObservedObject var store: QuotaStore
     let pet: PetState
-
-    private static let subscriptions: [ProviderID] = [.claude, .codex, .gemini, .antigravity]
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 12) {
                 header
                 Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                    ForEach(0..<2) { row in
-                        GridRow {
-                            ForEach(Self.subscriptions[row * 2..<row * 2 + 2]) { p in
-                                ProviderCard(provider: p, snapshot: store.snapshots[p], now: context.date)
-                            }
-                        }
+                    GridRow {
+                        ProviderCard(provider: .claude, snapshot: store.snapshots[.claude], now: context.date)
+                        ProviderCard(provider: .codex, snapshot: store.snapshots[.codex], now: context.date)
+                    }
+                    // Antigravity 有 Gemini 和 Claude/GPT 两组共四个窗口，占满一行
+                    GridRow {
+                        ProviderCard(provider: .antigravity, snapshot: store.snapshots[.antigravity], now: context.date)
+                            .gridCellColumns(2)
                     }
                 }
                 WalletCard(snapshot: store.snapshots[.deepseek])

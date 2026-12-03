@@ -133,7 +133,7 @@ struct ProviderBubble: View {
     }
 }
 
-/// 悬停在圆心时显示五家的完整读数，顺序和环上一致
+/// 悬停在圆心时显示各家的完整读数，顺序和环上一致
 struct AllProvidersBubble: View {
     let snapshots: [ProviderID: ProviderSnapshot]
     let tail: HorizontalEdge

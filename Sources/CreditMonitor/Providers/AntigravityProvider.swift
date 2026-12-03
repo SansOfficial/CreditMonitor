@@ -1,11 +1,10 @@
 import Foundation
 
-/// Gemini 和 Antigravity 的额度都取自 `agy -p /usage --output-format json`：
-/// agy 按模型分组给出 5 小时和每周两个窗口。Gemini 只看 "Gemini Models" 组；Antigravity 显示它的全部分组（含 Gemini）。
+/// Antigravity 额度：调用 `agy -p /usage --output-format json`。
+/// agy 按模型分组（Gemini、Claude/GPT 等）给出 5 小时和每周两个窗口，这里全部显示。
+/// Google AI 订阅的 Gemini 额度也在这里：个人版 Gemini CLI 的订阅额度已并入 Antigravity。
 /// 登录和续期都交给 agy 自己处理。
-actor AgyUsage {
-    static let shared = AgyUsage()
-
+enum AntigravityProvider {
     struct Bucket {
         let window: String
         let name: String
@@ -24,19 +23,26 @@ actor AgyUsage {
         "/usr/local/bin/agy",
     ]
 
-    private var inflight: Task<[Group], Error>?
-    private var cached: (at: Date, groups: [Group])?
-
-    /// Gemini 和 Antigravity 同时刷新时只跑一次 agy
-    func groups() async throws -> [Group] {
-        if let c = cached, Date().timeIntervalSince(c.at) < 20 { return c.groups }
-        if let task = inflight { return try await task.value }
-        let task = Task { try await Self.load() }
-        inflight = task
-        defer { inflight = nil }
-        let groups = try await task.value
-        cached = (Date(), groups)
-        return groups
+    static func fetch() async -> ProviderSnapshot {
+        var snap = ProviderSnapshot(provider: .antigravity)
+        do {
+            let groups = try await load()
+            guard !groups.isEmpty else { throw FetchError("agy 没有返回额度数据") }
+            // 只有一组时组名放在标签上，多组时写进每行
+            if groups.count == 1 { snap.plan = groups[0].name }
+            for g in groups {
+                for b in g.buckets.sorted(by: { windowOrder($0.window) < windowOrder($1.window) }) {
+                    let label = windowLabel(b)
+                    snap.windows.append(QuotaWindow(label: groups.count == 1 ? label : "\(shortName(g.name)) \(label)",
+                                                    remaining: b.remaining, resetsAt: b.resetsAt))
+                }
+            }
+            guard !snap.windows.isEmpty else { throw FetchError("agy 没有返回额度数据") }
+            snap.finishWindows()
+        } catch {
+            snap.error = error.localizedDescription
+        }
+        return snap
     }
 
     private static func load() async throws -> [Group] {
@@ -70,43 +76,6 @@ actor AgyUsage {
             return Group(name: g["name"] as? String ?? "", buckets: buckets)
         }
     }
-}
-
-enum GoogleProviders {
-    static func fetchGemini() async -> ProviderSnapshot {
-        await fetch(.gemini, empty: "agy 没有返回 Gemini 模型额度") { isGemini($0) }
-    }
-
-    static func fetchAntigravity() async -> ProviderSnapshot {
-        await fetch(.antigravity, empty: "agy 没有返回额度数据") { _ in true }
-    }
-
-    private static func isGemini(_ group: AgyUsage.Group) -> Bool {
-        group.name.lowercased().hasPrefix("gemini")
-    }
-
-    private static func fetch(_ provider: ProviderID, empty: String,
-                              where match: (AgyUsage.Group) -> Bool) async -> ProviderSnapshot {
-        var snap = ProviderSnapshot(provider: provider)
-        do {
-            let groups = try await AgyUsage.shared.groups().filter(match)
-            guard !groups.isEmpty else { throw FetchError(empty) }
-            // 只有一组时组名放在标签上，多组时写进每行
-            if groups.count == 1 { snap.plan = groups[0].name }
-            for g in groups {
-                for b in g.buckets.sorted(by: { windowOrder($0.window) < windowOrder($1.window) }) {
-                    let label = windowLabel(b)
-                    snap.windows.append(QuotaWindow(label: groups.count == 1 ? label : "\(shortName(g.name)) \(label)",
-                                                    remaining: b.remaining, resetsAt: b.resetsAt))
-                }
-            }
-            guard !snap.windows.isEmpty else { throw FetchError(empty) }
-            snap.finishWindows()
-        } catch {
-            snap.error = error.localizedDescription
-        }
-        return snap
-    }
 
     /// 分组名缩短后放在窗口标签前
     private static func shortName(_ group: String) -> String {
@@ -126,7 +95,7 @@ enum GoogleProviders {
         }
     }
 
-    private static func windowLabel(_ b: AgyUsage.Bucket) -> String {
+    private static func windowLabel(_ b: Bucket) -> String {
         switch b.window {
         case "5h": "5 小时"
         case "daily": "1 天"

@@ -18,7 +18,7 @@ final class PetState {
     func poke() { pokeTime = Date() }
 }
 
-/// 五段刻度环的几何：按组件边长等比缩放，悬停判断和绘制共用
+/// 刻度环的几何：按组件边长等比缩放，悬停判断和绘制共用
 enum RingGeometry {
     static let outer: CGFloat = 0.43
     static let inner: CGFloat = 0.26
@@ -222,7 +222,7 @@ struct PetAvatar: NSViewRepresentable {
     func updateNSView(_ nsView: PetView, context: Context) {}
 }
 
-/// 五段刻度环：圆环等分五段，从 12 点起顺时针是 Claude、Codex、Gemini、Antigravity、DeepSeek，
+/// 刻度环：圆环按家数等分，从 12 点起顺时针是 Claude、Codex、Antigravity、DeepSeek，
 /// 每段按剩余比例顺时针填色，段内有 25/50/75% 刻度；不足 10% 的段描边并亮红点
 enum PetRenderer {
     static func draw(_ ctx: CGContext, size: CGSize, _ f: RingFrame) {
@@ -297,9 +297,9 @@ enum PetRenderer {
         ctx.fill(circle(c, coreR), rgb(0.10 + g, 0.11 + g, 0.13 + g))
         if f.centerGlow > 0.01 {
             ctx.stroke(circle(c, coreR - 0.8 * k), gray(1, 0.28 * f.centerGlow), width: 1.2 * k)
-            // 五个彩色小点示意「全部」
-            for j in 0..<5 {
-                let angle = -CGFloat.pi / 2 + CGFloat(j) * 2 * .pi / 5
+            // 每家一个彩色小点，示意「全部」
+            for j in 0..<n {
+                let angle = -CGFloat.pi / 2 + CGFloat(j) * span
                 let d = CGPoint(x: c.x + coreR * 0.42 * cos(angle), y: c.y + coreR * 0.42 * sin(angle))
                 // 圆心读数出现时让位，避免和数字叠在一起
                 let a = f.centerGlow * (1 - f.textAppear)

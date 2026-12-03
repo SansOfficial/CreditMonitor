@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ProviderID: String, CaseIterable, Identifiable {
-    case claude, codex, gemini, antigravity, deepseek
+    case claude, codex, antigravity, deepseek
 
     var id: String { rawValue }
 
@@ -9,7 +9,6 @@ enum ProviderID: String, CaseIterable, Identifiable {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
-        case .gemini: "Gemini"
         case .antigravity: "Antigravity"
         case .deepseek: "DeepSeek"
         }
@@ -20,7 +19,6 @@ enum ProviderID: String, CaseIterable, Identifiable {
         switch self {
         case .claude: [(0, hex(0xE8916B)), (1, hex(0xD2734D))]
         case .codex: [(0, hex(0x2BB2FF)), (0.55, hex(0x8FA8FF)), (1, hex(0xF39FD2))]
-        case .gemini: [(0, hex(0x4285F4)), (0.55, hex(0x46A5F2)), (0.78, hex(0x27D387)), (0.9, hex(0xFFD53F)), (1, hex(0xFF8278))]
         case .antigravity: [(0, hex(0xEF5A3C)), (0.3, hex(0xF4B43C)), (0.62, hex(0x44C07A)), (1, hex(0x3D7BF7))]
         case .deepseek: [(0, hex(0x6A86FF)), (1, hex(0x4D6BFE))]
         }
@@ -31,7 +29,6 @@ enum ProviderID: String, CaseIterable, Identifiable {
         switch self {
         case .claude: hex(0xD97757)
         case .codex: hex(0x4FB4FF)
-        case .gemini: hex(0x4285F4)
         case .antigravity: hex(0x44C07A)
         case .deepseek: hex(0x4D6BFE)
         }
