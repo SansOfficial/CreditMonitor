@@ -8,6 +8,8 @@
     <string>CreditMonitor</string>
     <key>CFBundleDisplayName</key>
     <string>额度监控</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>CreditMonitor</string>
     <key>CFBundlePackageType</key>

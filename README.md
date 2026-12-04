@@ -1,5 +1,7 @@
 # 额度监控（CreditMonitor）
 
+<img src="Resources/AppIcon.png" width="128" alt="图标">
+
 macOS 桌面上的刻度环，常驻显示各家 AI 订阅的剩余额度。
 
 - 圆环等分四段，从 12 点起顺时针：Claude、Codex、Antigravity、DeepSeek，颜色取自各家 App 图标的主题色（Claude 陶土橙、Codex 青蓝到粉紫、Antigravity 红黄绿蓝、DeepSeek 鲸鱼蓝），段内是对应的渐变
@@ -32,5 +34,6 @@ Claude、Codex 只读凭证不续期（它们的 refresh token 会轮换，自�
 ```bash
 ./scripts/build.sh            # 产出 build/CreditMonitor.app
 ./scripts/build.sh --install  # 装到 /Applications 并重启
+./scripts/make-icon.sh        # 改了配色或刻度环样式后重新生成图标
 .build/release/CreditMonitor --probe   # 不开界面，打印各家额度，排查用
 ```
